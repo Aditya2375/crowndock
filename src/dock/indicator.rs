@@ -1,10 +1,14 @@
 //! The marks under a running app's icon: a muted dot per window,
-//! up to a few, or one longer accent pill while the app is focused. Marks spring in and out
-//! with the rest of the dock.
+//! up to a few, or one longer accent pill while the app is focused, then one dot in the agent
+//! glow while some of its windows are on an agent workspace. Marks spring in and out with the
+//! rest of the dock.
 
-use crownui::prelude::{Cx, Signal, Styled, View, for_each, vstack};
+use crownui::{
+    ext::Kind,
+    prelude::{AnyView, Cx, Element, Signal, Styled, View, for_each, vstack},
+};
 
-use super::{glass::Tint, slots::Slot};
+use super::{agent_mark::agent_dot, glass::Tint, slots::Slot};
 use crate::settings::Metrics;
 
 /// The most window dots an icon shows, however many windows its app has.
@@ -15,7 +19,14 @@ pub const PILL_WIDTH: f32 = 16.0;
 const MARK_GAP: f32 = 3.0;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Indicator {
+pub struct Indicator {
+    windows: WindowMarks,
+    /// Whether some of the app's windows are on an agent workspace.
+    agent: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum WindowMarks {
     /// The app has no windows.
     #[default]
     Closed,
@@ -25,20 +36,28 @@ pub enum Indicator {
 }
 
 impl Indicator {
-    pub fn new(windows: u32, focused: bool) -> Self {
-        match (windows, focused) {
-            (0, _) => Self::Closed,
-            (_, true) => Self::Focused,
-            (windows, false) => Self::Open(windows.min(MAX_DOTS)),
+    pub fn new(windows: u32, focused: bool, agent_windows: u32) -> Self {
+        let marks = match (windows, focused) {
+            (0, _) => WindowMarks::Closed,
+            (_, true) => WindowMarks::Focused,
+            (windows, false) => WindowMarks::Open(windows.min(MAX_DOTS)),
+        };
+        Self {
+            windows: marks,
+            agent: windows > 0 && agent_windows > 0,
         }
     }
 
     fn marks(self) -> Vec<Mark> {
-        match self {
-            Self::Closed => Vec::new(),
-            Self::Open(dots) => (0..dots).map(Mark::Window).collect(),
-            Self::Focused => vec![Mark::Focus],
+        let mut marks = match self.windows {
+            WindowMarks::Closed => Vec::new(),
+            WindowMarks::Open(dots) => (0..dots).map(Mark::Window).collect(),
+            WindowMarks::Focused => vec![Mark::Focus],
+        };
+        if self.agent {
+            marks.push(Mark::Agent);
         }
+        marks
     }
 }
 
@@ -46,6 +65,7 @@ impl Indicator {
 enum Mark {
     Window(u32),
     Focus,
+    Agent,
 }
 
 impl Mark {
@@ -79,40 +99,75 @@ pub fn indicator(cx: &mut Cx, slot: Signal<Slot>, metrics: Metrics, tint: Tint) 
     .pointer_events_none()
 }
 
-fn mark_view(mark: Mark, tint: Tint) -> impl View {
+fn mark_view(mark: Mark, tint: Tint) -> AnyView {
     let (width, color) = match mark {
         Mark::Window(_) => (DOT_WIDTH, tint.mark()),
         Mark::Focus => (PILL_WIDTH, tint.accent()),
+        Mark::Agent => return springing(agent_dot(DOT_WIDTH, MARK_HEIGHT)).boxed(),
     };
-    vstack(())
-        .w(width)
-        .h(MARK_HEIGHT)
-        .rounded(MARK_HEIGHT / 2.0)
-        .bg(color)
-        .enter(|style| style.scale(0.0).opacity(0.0))
+    springing(
+        vstack(())
+            .w(width)
+            .h(MARK_HEIGHT)
+            .rounded(MARK_HEIGHT / 2.0)
+            .bg(color),
+    )
+    .boxed()
+}
+
+fn springing<K: Kind>(mark: Element<K>) -> Element<K> {
+    mark.enter(|style| style.scale(0.0).opacity(0.0))
         .exit(|style| style.scale(0.0).opacity(0.0))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dock::testing::{painted, start, tint, windows};
+    use crate::dock::testing::{agent_windows, painted, painted_with, start, tint, windows};
 
     #[test]
     fn each_window_gets_a_dot_up_to_the_most_shown() {
-        assert_eq!(Indicator::new(0, false).marks(), []);
+        assert_eq!(Indicator::new(0, false, 0).marks(), []);
         assert_eq!(
-            Indicator::new(2, false).marks(),
+            Indicator::new(2, false, 0).marks(),
             [Mark::Window(0), Mark::Window(1)]
         );
-        assert_eq!(Indicator::new(7, false).marks().len(), MAX_DOTS as usize);
+        assert_eq!(Indicator::new(7, false, 0).marks().len(), MAX_DOTS as usize);
     }
 
     #[test]
     fn a_focused_app_shows_one_pill_however_many_windows_it_has() {
-        assert_eq!(Indicator::new(1, true).marks(), [Mark::Focus]);
-        assert_eq!(Indicator::new(5, true).marks(), [Mark::Focus]);
-        assert_eq!(Indicator::new(0, true), Indicator::Closed);
+        assert_eq!(Indicator::new(1, true, 0).marks(), [Mark::Focus]);
+        assert_eq!(Indicator::new(5, true, 0).marks(), [Mark::Focus]);
+        assert_eq!(Indicator::new(0, true, 0), Indicator::default());
+    }
+
+    #[test]
+    fn windows_on_an_agent_workspace_add_one_agent_dot_after_the_others() {
+        assert_eq!(
+            Indicator::new(2, false, 2).marks(),
+            [Mark::Window(0), Mark::Window(1), Mark::Agent]
+        );
+        assert_eq!(
+            Indicator::new(9, true, 4).marks(),
+            [Mark::Focus, Mark::Agent]
+        );
+        assert_eq!(Indicator::new(0, false, 1), Indicator::default());
+    }
+
+    /// The sharp agent dot, as the recording renderer writes its fill.
+    const AGENT_DOT: &str = " gradient(#f32462ff@0,#2483ffff@1)";
+
+    #[test]
+    fn the_agent_dot_shows_while_the_app_has_windows_on_an_agent_workspace() {
+        let mut app = start(&["org.example.A"]);
+        app.app_windows(agent_windows("org.example.A", 2, 1))
+            .settle();
+        assert_eq!(painted_with(&mut app, AGENT_DOT), 1);
+        assert_eq!(painted(&mut app, tint().mark()), 2);
+        app.app_windows(agent_windows("org.example.A", 2, 0))
+            .settle();
+        assert_eq!(painted_with(&mut app, AGENT_DOT), 0);
     }
 
     #[test]

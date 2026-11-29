@@ -1,5 +1,6 @@
-//! What the compositor reports about the apps that have windows: how many each has, whether one
-//! is focused, and which icons it is carrying through a window's open or minimize motion.
+//! What the compositor reports about the apps that have windows: how many each has, how many of
+//! them are on an agent workspace, whether one is focused, and which icons it is carrying through
+//! a window's open or minimize motion.
 
 use std::path::PathBuf;
 

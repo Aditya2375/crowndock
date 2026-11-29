@@ -36,7 +36,7 @@ impl Slot {
         Self {
             key: SlotKey::Gap,
             image: None,
-            indicator: Indicator::Closed,
+            indicator: Indicator::default(),
             carried: false,
         }
     }
@@ -75,7 +75,7 @@ pub fn arrange(
         .map(|app| Slot {
             key: SlotKey::Item(app.key.clone()),
             image: image(&app.icon),
-            indicator: Indicator::new(app.windows, app.focused),
+            indicator: Indicator::new(app.windows, app.focused, app.agent_windows),
             carried: app.carried,
         })
         .collect();

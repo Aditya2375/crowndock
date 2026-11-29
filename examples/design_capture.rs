@@ -208,10 +208,21 @@ impl Dock {
     }
 
     fn windows(&mut self, app_id: &str, count: u32, focused: bool) -> &mut Self {
+        self.agent_windows(app_id, count, focused, 0)
+    }
+
+    fn agent_windows(
+        &mut self,
+        app_id: &str,
+        count: u32,
+        focused: bool,
+        agent_count: u32,
+    ) -> &mut Self {
         self.app.app_windows(AppWindows {
             app_id: app_id.to_owned(),
             count,
             focused,
+            agent_count,
         });
         self.pump()
     }
@@ -296,6 +307,15 @@ fn main() -> Result<()> {
         dock.app.lift_app_icon("firefox");
         dock.pump();
         dock.capture(&mut carrier, RUNNING, "Icon carried by a window", "The compositor carries Firefox's icon through a window opening or minimizing; its place stays undrawn")?;
+    }
+    {
+        let mut dock = fixtures.open(&shown, Glass::Composited)?;
+        dock.pump();
+        dock.agent_windows("firefox", 2, false, 1)
+            .agent_windows("terminal", 1, false, 1)
+            .agent_windows("crownos-files", 2, true, 1)
+            .windows("crownsettings", 1, false);
+        dock.capture(&mut carrier, RUNNING, "Windows on an agent workspace", "A dot in the agent glow, hero pink to sweep blue, after the window marks of the apps an agent works in (Firefox, Terminal, focused Files); Settings has no agent window")?;
     }
 
     {
