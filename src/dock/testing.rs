@@ -34,7 +34,24 @@ pub fn windows(app_id: &str, count: u32, focused: bool) -> AppWindows {
         app_id: app_id.to_owned(),
         count,
         focused,
+        agent_count: 0,
     }
+}
+
+/// `count` windows of `app_id`, `agent_count` of them on an agent workspace.
+pub fn agent_windows(app_id: &str, count: u32, agent_count: u32) -> AppWindows {
+    AppWindows {
+        agent_count,
+        ..windows(app_id, count, false)
+    }
+}
+
+/// How many times the last frame fills a shape with `paint`, as the recording renderer writes it.
+pub fn painted_with(app: &mut TestApp, paint: &str) -> usize {
+    app.frame_snapshot()
+        .lines()
+        .filter(|line| line.ends_with(paint))
+        .count()
 }
 
 pub fn dock_row(settings: DockSettings) -> impl View {

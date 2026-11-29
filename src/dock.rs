@@ -2,6 +2,7 @@
 //! reveals the dock, the compositor's glass and the row of icons. The root takes no pointer
 //! input itself, so the surface's input region is only the strip and the dock.
 
+mod agent_mark;
 mod app_icons;
 mod apps;
 mod drag;

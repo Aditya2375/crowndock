@@ -31,6 +31,8 @@ pub struct DockApp {
     pub app_ids: Vec<String>,
     pub windows: u32,
     pub focused: bool,
+    /// Of its windows, the ones on an agent workspace.
+    pub agent_windows: u32,
     /// Whether the compositor draws the icon itself, during a window's motion.
     pub carried: bool,
 }
@@ -44,6 +46,7 @@ impl DockApp {
             app_ids: Vec::new(),
             windows: 0,
             focused: false,
+            agent_windows: 0,
             carried: false,
         }
     }
@@ -61,6 +64,7 @@ impl DockApp {
             app_ids: Vec::new(),
             windows: 0,
             focused: false,
+            agent_windows: 0,
             carried: false,
         };
         running.absorb(&app.windows);
@@ -71,6 +75,7 @@ impl DockApp {
         self.add_app_id(&windows.app_id);
         self.windows += windows.count;
         self.focused |= windows.focused;
+        self.agent_windows += windows.agent_count;
     }
 
     fn add_app_id(&mut self, app_id: &str) {
@@ -134,10 +139,21 @@ mod tests {
     use crate::dock::running::IconCopy;
 
     fn report(running: &mut Running, app_id: &str, count: u32, entry: Option<&str>) {
+        report_agent(running, app_id, count, 0, entry);
+    }
+
+    fn report_agent(
+        running: &mut Running,
+        app_id: &str,
+        count: u32,
+        agent_count: u32,
+        entry: Option<&str>,
+    ) {
         let update = AppWindows {
             app_id: app_id.to_owned(),
             count,
             focused: false,
+            agent_count,
         };
         running.remember(&update, |_| entry.map(PathBuf::from));
     }
@@ -176,6 +192,23 @@ mod tests {
         assert_eq!(row.len(), 1);
         assert_eq!(row[0].windows, 3);
         assert_eq!(row[0].app_ids, ["code-url-handler", "code"]);
+    }
+
+    #[test]
+    fn a_pinned_item_counts_the_agent_windows_of_every_app_it_owns() {
+        let items = vec![PathBuf::from("/code.desktop")];
+        let pinned_ids = HashMap::from([(items[0].clone(), "code".to_owned())]);
+        let mut running = Running::default();
+        report_agent(
+            &mut running,
+            "code-url-handler",
+            2,
+            1,
+            Some("/code.desktop"),
+        );
+        report_agent(&mut running, "code", 3, 2, None);
+        let row = rest(&items, &pinned_ids, &running);
+        assert_eq!(row[0].agent_windows, 3);
     }
 
     #[test]
