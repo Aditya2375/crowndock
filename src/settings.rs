@@ -42,7 +42,12 @@ pub struct DockSettings {
     pub layer: DockLayer,
     /// Slide away until the pointer touches the bottom edge.
     pub autohide: bool,
+    /// Resting on the edge this long reveals a hidden dock; pushing past
+    /// `reveal_push_threshold` reveals it at once.
     pub reveal_delay_ms: u64,
+    /// How far the pointer pushes against the edge, in logical pixels, to reveal the dock
+    /// without waiting.
+    pub reveal_push_threshold: u16,
     pub hide_delay_ms: u64,
     /// How much a hovered icon grows.
     pub hover_scale: f32,
@@ -59,7 +64,8 @@ impl Default for DockSettings {
             radius: None,
             layer: DockLayer::Top,
             autohide: true,
-            reveal_delay_ms: 120,
+            reveal_delay_ms: 450,
+            reveal_push_threshold: 40,
             hide_delay_ms: 500,
             hover_scale: 1.12,
         }

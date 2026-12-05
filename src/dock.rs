@@ -53,7 +53,10 @@ pub fn root(settings: DockSettings, metrics: Metrics, tint: Tint) -> impl View {
         .pointer_events_none()
         .on_pointer_enter(move |cx, _| dock.update_presence(cx, |presence| presence.pointer = true))
         .on_pointer_leave(move |cx, _| {
-            dock.update_presence(cx, |presence| presence.pointer = false)
+            dock.update_presence(cx, |presence| {
+                presence.pointer = false;
+                presence.push = false;
+            })
         })
         .on_drag_over(move |cx, event| drag::over(cx, dock, event))
         .on_drag_leave(move |cx, _| drag::leave(cx, dock))
@@ -79,8 +82,14 @@ fn icon_loader(dock: Dock) -> impl View {
     )
 }
 
-/// The edge of the screen that brings a hidden dock up.
+/// Sliding this far along the edge in one motion is passing through, not pushing.
+const SLIDE_RESET: f32 = 4.0;
+
+/// The edge of the screen that brings a hidden dock up: resting on it dwells for
+/// `reveal_delay_ms`, pushing against it reveals at once, and sliding along it restarts the
+/// dwell so reaching past never opens the dock.
 fn trigger(dock: Dock) -> impl View {
+    let pushed = std::cell::Cell::new(0.0f32);
     vstack(())
         .absolute()
         .left(0.0)
@@ -88,6 +97,29 @@ fn trigger(dock: Dock) -> impl View {
         .bottom(0.0)
         .h(TRIGGER_HEIGHT)
         .pointer_events_auto()
+        .on_relative_motion(move |cx, event| {
+            let delta = event.delta;
+            if delta.x.abs() > SLIDE_RESET {
+                pushed.set(0.0);
+                // Restart the dwell: cancel the pending reveal, then begin it anew.
+                dock.update_presence(cx, |presence| presence.pointer = false);
+                dock.update_presence(cx, |presence| presence.pointer = true);
+                return;
+            }
+            if delta.y <= 0.0 {
+                return;
+            }
+            let threshold = dock
+                .settings
+                .with(cx, |settings| f32::from(settings.reveal_push_threshold));
+            let total = pushed.get() + delta.y;
+            if total >= threshold {
+                pushed.set(0.0);
+                dock.update_presence(cx, |presence| presence.push = true);
+            } else {
+                pushed.set(total);
+            }
+        })
         .hidden(bind(move |runtime| {
             !dock.settings.with(runtime, |settings| settings.autohide)
         }))
