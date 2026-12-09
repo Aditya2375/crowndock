@@ -25,6 +25,8 @@ impl Presence {
     }
 }
 
+/// Aims the dock at what the presence wants, after the delay for that change. A call with the
+/// same presence starts the delay again.
 pub fn changed(cx: &mut Cx, dock: Dock) {
     let (autohide, reveal_delay, hide_delay) = dock.settings.with(cx, |settings| {
         (

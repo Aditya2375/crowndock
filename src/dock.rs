@@ -6,6 +6,7 @@ mod agent_mark;
 mod app_icons;
 mod apps;
 mod drag;
+mod edge_push;
 mod glass;
 mod icons;
 mod indicator;
@@ -26,6 +27,7 @@ use crownui::prelude::{
 };
 
 use crate::settings::{DockSettings, Metrics, TRIGGER_HEIGHT};
+use edge_push::{EdgeIntent, EdgePush};
 pub use glass::Tint;
 use slots::Slot;
 use state::Dock;
@@ -82,14 +84,11 @@ fn icon_loader(dock: Dock) -> impl View {
     )
 }
 
-/// Sliding this far along the edge in one motion is passing through, not pushing.
-const SLIDE_RESET: f32 = 4.0;
-
 /// The edge of the screen that brings a hidden dock up: resting on it dwells for
 /// `reveal_delay_ms`, pushing against it reveals at once, and sliding along it restarts the
 /// dwell so reaching past never opens the dock.
 fn trigger(dock: Dock) -> impl View {
-    let pushed = std::cell::Cell::new(0.0f32);
+    let mut edge_push = EdgePush::default();
     vstack(())
         .absolute()
         .left(0.0)
@@ -98,26 +97,13 @@ fn trigger(dock: Dock) -> impl View {
         .h(TRIGGER_HEIGHT)
         .pointer_events_auto()
         .on_relative_motion(move |cx, event| {
-            let delta = event.delta;
-            if delta.x.abs() > SLIDE_RESET {
-                pushed.set(0.0);
-                // Restart the dwell: cancel the pending reveal, then begin it anew.
-                dock.update_presence(cx, |presence| presence.pointer = false);
-                dock.update_presence(cx, |presence| presence.pointer = true);
-                return;
-            }
-            if delta.y <= 0.0 {
-                return;
-            }
             let threshold = dock
                 .settings
                 .with(cx, |settings| f32::from(settings.reveal_push_threshold));
-            let total = pushed.get() + delta.y;
-            if total >= threshold {
-                pushed.set(0.0);
-                dock.update_presence(cx, |presence| presence.push = true);
-            } else {
-                pushed.set(total);
+            match edge_push.follow(event.delta, threshold) {
+                EdgeIntent::Push => dock.update_presence(cx, |presence| presence.push = true),
+                EdgeIntent::Slide => presence::changed(cx, dock),
+                EdgeIntent::Undecided => {}
             }
         })
         .hidden(bind(move |runtime| {
