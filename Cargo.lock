@@ -2103,7 +2103,6 @@ dependencies = [
  "blinc_icons",
  "crownconfig",
  "geometry",
- "gesture",
  "graphics",
  "input",
  "layouting",
